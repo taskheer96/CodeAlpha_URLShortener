@@ -9,13 +9,17 @@ A URL shortening service and link tracker built with **Express 5** and Node's bu
 ## Quick Start
 
 ```bash
-# 1. Install packages
+# 1. Clone the repository and enter the folder
+git clone https://github.com/taskheer96/CodeAlpha_URLShortener.git
+cd CodeAlpha_URLShortener
+
+# 2. Install packages
 npm install
 
-# 2. Create your environment file
+# 3. Create your environment file
 cp .env.example .env
 
-# 3. Start in development mode (nodemon) or production mode
+# 4. Start in development mode (nodemon) or production mode
 npm run dev
 # npm start
 ```
