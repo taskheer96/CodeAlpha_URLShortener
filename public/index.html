@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shorten — URL Shortener</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <span class="brand-name">Shorten</span>
+          <span class="brand-tag">CodeAlpha</span>
+        </div>
+        <div class="status-pill" title="Backend & SQLite connection status">
+          <span id="health-dot" class="status-dot"></span>
+          <span id="health-text">Connecting...</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="page">
+      <section class="hero-intro">
+        <h1>Clean links, built to share.</h1>
+        <p>
+          Paste any long URL to get a compact link, add an optional custom
+          ending, and follow clicks in real time.
+        </p>
+      </section>
+
+      <section class="composer-card" aria-label="Shorten a link">
+        <form id="shorten-form" novalidate>
+          <div class="field-header">
+            <label class="field-label" for="original-url">Destination URL</label>
+            <span class="field-hint">Supports http:// and https://</span>
+          </div>
+
+          <div class="composer-row">
+            <input
+              id="original-url"
+              type="url"
+              name="originalUrl"
+              placeholder="https://example.com/articles/design-of-everyday-things"
+              autocomplete="off"
+              autofocus
+              required
+            />
+            <button id="submit-btn" class="btn-primary" type="submit">
+              Shorten link
+            </button>
+          </div>
+
+          <div class="composer-footer">
+            <button
+              id="alias-toggle"
+              class="alias-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="alias-drawer"
+            >
+              + Add a custom ending
+            </button>
+            <span class="field-hint"
+              >Duplicate links automatically reuse their existing code</span
+            >
+          </div>
+
+          <div id="alias-drawer" class="alias-drawer">
+            <div class="field-header">
+              <label class="field-label" for="custom-alias"
+                >Custom ending (optional)</label
+              >
+              <span class="field-hint"
+                >3–32 chars: letters, numbers, - or _</span
+              >
+            </div>
+            <div class="prefix-field">
+              <span id="alias-prefix" class="prefix-label">localhost:5000/</span>
+              <input
+                id="custom-alias"
+                type="text"
+                name="customAlias"
+                placeholder="my-project"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+        </form>
+
+        <div id="error-box" class="error-banner" role="alert"></div>
+
+        <div id="result-box" class="result-banner" aria-live="polite">
+          <div>
+            <div id="result-caption" class="result-caption"></div>
+            <a
+              id="result-link"
+              class="result-url"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+            ></a>
+          </div>
+          <div class="result-actions">
+            <button id="copy-btn" class="btn-secondary" type="button">
+              Copy link
+            </button>
+            <a
+              id="open-btn"
+              class="btn-link btn-secondary"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section class="metrics-grid" aria-label="Link analytics summary">
+        <div class="metric-card metric-card--links">
+          <div class="metric-label">Total Links</div>
+          <div id="kpi-total-links" class="metric-value">0</div>
+        </div>
+        <div class="metric-card metric-card--clicks">
+          <div class="metric-label">Total Clicks</div>
+          <div id="kpi-total-clicks" class="metric-value">0</div>
+        </div>
+        <div class="metric-card metric-card--custom">
+          <div class="metric-label">Custom Aliases</div>
+          <div id="kpi-custom-links" class="metric-value">0</div>
+        </div>
+      </section>
+
+      <section class="directory-card" aria-label="Recent shortened links">
+        <div class="directory-toolbar">
+          <h2 class="directory-title">Recent Links</h2>
+          <div class="toolbar-controls">
+            <div class="search-wrap">
+              <input
+                id="search-input"
+                type="search"
+                placeholder="Search destination or code..."
+                aria-label="Search shortened links"
+              />
+              <span class="kbd-hint" aria-hidden="true">/</span>
+            </div>
+
+            <div class="segmented" role="group" aria-label="Filter link type">
+              <button type="button" class="seg-btn active" data-filter="all">
+                All
+              </button>
+              <button type="button" class="seg-btn" data-filter="custom">
+                Custom
+              </button>
+              <button type="button" class="seg-btn" data-filter="auto">
+                Auto
+              </button>
+            </div>
+
+            <button id="refresh-btn" class="btn-ghost" type="button">
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        <ul id="url-list" class="link-list"></ul>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const form = document.getElementById("shorten-form");
+      const urlInput = document.getElementById("original-url");
+      const aliasInput = document.getElementById("custom-alias");
+      const aliasToggle = document.getElementById("alias-toggle");
+      const aliasDrawer = document.getElementById("alias-drawer");
+      const aliasPrefix = document.getElementById("alias-prefix");
+      const submitBtn = document.getElementById("submit-btn");
+      const errorBox = document.getElementById("error-box");
+      const resultBox = document.getElementById("result-box");
+      const resultCaption = document.getElementById("result-caption");
+      const resultLink = document.getElementById("result-link");
+      const copyBtn = document.getElementById("copy-btn");
+      const openBtn = document.getElementById("open-btn");
+      const refreshBtn = document.getElementById("refresh-btn");
+      const searchInput = document.getElementById("search-input");
+      const filterButtons = document.querySelectorAll(".seg-btn");
+      const urlList = document.getElementById("url-list");
+      const healthDot = document.getElementById("health-dot");
+      const healthText = document.getElementById("health-text");
+      const kpiTotalLinks = document.getElementById("kpi-total-links");
+      const kpiTotalClicks = document.getElementById("kpi-total-clicks");
+      const kpiCustomLinks = document.getElementById("kpi-custom-links");
+      const toast = document.getElementById("toast");
+
+      let allUrls = [];
+      let activeFilter = "all";
+      let toastTimer = null;
+
+      aliasPrefix.textContent = `${window.location.host}/`;
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toast.classList.remove("show");
+        }, 2200);
+      }
+
+      function showError(message) {
+        errorBox.textContent = message;
+        errorBox.classList.add("visible");
+      }
+
+      function clearError() {
+        errorBox.textContent = "";
+        errorBox.classList.remove("visible");
+      }
+
+      function formatRelativeTime(isoString) {
+        if (!isoString) return null;
+        const date = new Date(isoString);
+        if (Number.isNaN(date.getTime())) return null;
+
+        const diffSec = Math.max(0, Math.floor((Date.now() - date) / 1000));
+        if (diffSec < 45) return "just now";
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        return date.toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+        });
+      }
+
+      async function copyText(text, button) {
+        try {
+          await navigator.clipboard.writeText(text);
+          const original = button.textContent;
+          button.textContent = "Copied ✓";
+          showToast("Copied to clipboard");
+          setTimeout(() => {
+            button.textContent = original;
+          }, 1500);
+        } catch {
+          showError(
+            "Could not access clipboard. Please copy the link manually."
+          );
+        }
+      }
+
+      function renderList() {
+        urlList.replaceChildren();
+        const query = searchInput.value.trim().toLowerCase();
+
+        const filtered = allUrls.filter((item) => {
+          if (activeFilter === "custom" && !item.isCustom) return false;
+          if (activeFilter === "auto" && item.isCustom) return false;
+          if (!query) return true;
+          return (
+            item.shortCode.toLowerCase().includes(query) ||
+            item.originalUrl.toLowerCase().includes(query)
+          );
+        });
+
+        if (!filtered.length) {
+          const empty = document.createElement("li");
+          empty.className = "empty-state";
+          empty.textContent = allUrls.length
+            ? "No links match that search."
+            : "Your shortened links will appear here.";
+          const hint = document.createElement("p");
+          hint.textContent = allUrls.length
+            ? "Try clearing your search or switching the filter."
+            : "Paste any URL above to create your first short link.";
+          empty.appendChild(hint);
+          urlList.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((item) => {
+          const li = document.createElement("li");
+          li.className = "link-row";
+
+          const main = document.createElement("div");
+          main.className = "link-main";
+
+          const head = document.createElement("div");
+          head.className = "link-head";
+
+          const shortAnchor = document.createElement("a");
+          shortAnchor.className = "short-link";
+          shortAnchor.href = item.shortUrl;
+          shortAnchor.target = "_blank";
+          shortAnchor.rel = "noopener noreferrer";
+          shortAnchor.textContent = item.shortUrl.replace(/^https?:\/\//, "");
+
+          const badge = document.createElement("span");
+          badge.className = item.isCustom ? "badge badge--custom" : "badge";
+          badge.textContent = item.isCustom ? "Custom" : "Auto";
+
+          head.append(shortAnchor, badge);
+
+          const dest = document.createElement("div");
+          dest.className = "destination";
+          dest.title = item.originalUrl;
+          dest.textContent = item.originalUrl;
+
+          const metaLine = document.createElement("div");
+          metaLine.className = "meta-line";
+          const createdRel = formatRelativeTime(item.createdAt);
+          const accessedRel = formatRelativeTime(item.lastAccessedAt);
+          const parts = [];
+          if (createdRel) parts.push(`Created ${createdRel}`);
+          parts.push(
+            accessedRel ? `Last visited ${accessedRel}` : "Not visited yet"
+          );
+          metaLine.textContent = parts.join(" · ");
+          if (item.lastAccessedAt) {
+            metaLine.title = `Last visited: ${new Date(
+              item.lastAccessedAt
+            ).toLocaleString()}`;
+          }
+
+          main.append(head, dest, metaLine);
+
+          const actions = document.createElement("div");
+          actions.className = "link-actions";
+
+          const clicks = document.createElement("span");
+          clicks.className = "clicks-pill";
+          clicks.textContent = `${item.clicks} click${
+            item.clicks === 1 ? "" : "s"
+          }`;
+
+          const itemCopyBtn = document.createElement("button");
+          itemCopyBtn.type = "button";
+          itemCopyBtn.className = "btn-secondary";
+          itemCopyBtn.textContent = "Copy";
+          itemCopyBtn.addEventListener("click", () =>
+            copyText(item.shortUrl, itemCopyBtn)
+          );
+
+          const deleteBtn = document.createElement("button");
+          deleteBtn.type = "button";
+          deleteBtn.className = "btn-ghost";
+          deleteBtn.textContent = "Delete";
+          let confirming = false;
+          let confirmTimeout = null;
+
+          deleteBtn.addEventListener("click", async () => {
+            if (!confirming) {
+              confirming = true;
+              deleteBtn.className = "btn-danger-confirm";
+              deleteBtn.textContent = "Confirm delete?";
+              confirmTimeout = setTimeout(() => {
+                confirming = false;
+                deleteBtn.className = "btn-ghost";
+                deleteBtn.textContent = "Delete";
+              }, 3500);
+              return;
+            }
+
+            clearTimeout(confirmTimeout);
+            deleteBtn.disabled = true;
+            deleteBtn.textContent = "Deleting...";
+
+            try {
+              const res = await fetch(
+                `/api/urls/${encodeURIComponent(item.shortCode)}`,
+                { method: "DELETE" }
+              );
+              if (!res.ok) {
+                const err = await res.json();
+                showError(err.error || "Could not delete that link.");
+                deleteBtn.disabled = false;
+                return;
+              }
+              showToast(`Removed /${item.shortCode}`);
+              await loadUrls();
+            } catch {
+              showError("Network error while removing link.");
+              deleteBtn.disabled = false;
+            }
+          });
+
+          actions.append(clicks, itemCopyBtn, deleteBtn);
+          li.append(main, actions);
+          urlList.appendChild(li);
+        });
+      }
+
+      async function checkHealth() {
+        try {
+          const res = await fetch("/health");
+          const data = await res.json();
+          if (res.ok && data.database === "connected") {
+            healthDot.className = "status-dot ok";
+            healthText.textContent = "Ready · SQLite";
+          } else {
+            healthDot.className = "status-dot err";
+            healthText.textContent = "Database unavailable";
+          }
+        } catch {
+          healthDot.className = "status-dot err";
+          healthText.textContent = "Server offline";
+        }
+      }
+
+      async function loadUrls() {
+        try {
+          const res = await fetch("/api/urls");
+          if (!res.ok) return;
+          const data = await res.json();
+          allUrls = data.urls || [];
+          const summary = data.summary || {};
+          kpiTotalLinks.textContent = summary.totalLinks ?? allUrls.length;
+          kpiTotalClicks.textContent = summary.totalClicks ?? 0;
+          kpiCustomLinks.textContent = summary.customLinks ?? 0;
+          renderList();
+        } catch {
+          // Ignore transient load error
+        }
+      }
+
+      aliasToggle.addEventListener("click", () => {
+        const isOpen = aliasDrawer.classList.toggle("open");
+        aliasToggle.setAttribute("aria-expanded", String(isOpen));
+        aliasToggle.textContent = isOpen
+          ? "− Hide custom ending"
+          : "+ Add a custom ending";
+        if (isOpen) {
+          aliasInput.focus();
+        } else {
+          aliasInput.value = "";
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        clearError();
+        resultBox.classList.remove("visible");
+
+        const originalUrl = urlInput.value.trim();
+        const customAlias = aliasInput.value.trim();
+
+        if (!originalUrl) {
+          showError(
+            "Paste a destination URL first so we have somewhere to send people."
+          );
+          urlInput.focus();
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = "Shortening...";
+
+        try {
+          const payload = customAlias
+            ? { originalUrl, customAlias }
+            : { originalUrl };
+
+          const response = await fetch("/api/shorten", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+
+          const data = await response.json();
+          if (!response.ok) {
+            showError(
+              data.error ||
+                "Something went wrong. Please check the URL and try again."
+            );
+            return;
+          }
+
+          resultCaption.textContent = data.reused
+            ? "Already shortened earlier — reused your existing link to keep things tidy:"
+            : "Your short link is ready to share:";
+          resultLink.href = data.shortUrl;
+          resultLink.textContent = data.shortUrl;
+          openBtn.href = data.shortUrl;
+          resultBox.classList.add("visible");
+
+          urlInput.value = "";
+          aliasInput.value = "";
+          await loadUrls();
+        } catch {
+          showError(
+            "Unable to reach the server. Check that it is running locally."
+          );
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Shorten link";
+        }
+      });
+
+      copyBtn.addEventListener("click", () => {
+        if (resultLink.textContent) {
+          copyText(resultLink.textContent, copyBtn);
+        }
+      });
+
+      searchInput.addEventListener("input", renderList);
+
+      filterButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.filter;
+          filterButtons.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderList();
+        });
+      });
+
+      refreshBtn.addEventListener("click", async () => {
+        await Promise.all([checkHealth(), loadUrls()]);
+        showToast("List refreshed");
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (
+          event.key === "/" &&
+          document.activeElement.tagName !== "INPUT" &&
+          document.activeElement.tagName !== "TEXTAREA"
+        ) {
+          event.preventDefault();
+          searchInput.focus();
+        }
+      });
+
+      checkHealth();
+      loadUrls();
+    </script>
+  </body>
+</html>
