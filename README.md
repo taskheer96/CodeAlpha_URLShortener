@@ -1,85 +1,94 @@
-# Shorten — CodeAlpha URL Shortener
+# Shorten
 
-**Shorten** is a lightweight, production-ready URL shortener built with **Node.js**, **Express.js**, and **SQLite (`node:sqlite`)** for **Task 1** of the CodeAlpha Backend Development Internship.
+A URL shortening service and link tracker built with **Express 5** and Node's built-in **`node:sqlite`** engine. Created by **Md Taskheer Kamal** for the CodeAlpha Backend Development Internship.
 
-## Features
+> **Runtime:** Node.js `>= 22.13.0` (tested on `v24.15.0`) · **Storage:** Local SQLite file (`WAL` mode) · **Zero external database setup**
 
-- **URL Shortening & Validation**: Validates `http://` and `https://` URLs (up to 2,048 characters) and generates unique 7-character short codes using `nanoid`.
-- **Optional Custom Aliases**: Supports human-readable custom endings (`3–32` characters: letters, numbers, `-`, `_`) with reserved-word protection and `409 Conflict` detection.
-- **Duplicate URL Reuse**: Automatically reuses an existing non-custom short link when the same destination URL is submitted again.
-- **Fast HTTP Redirection (`302`)**: Resolves `GET /:shortCode`, atomically increments click counts, records `lastAccessedAt`, and redirects to the destination URL.
-- **Click Analytics & Management**: Summary metrics (`totalLinks`, `totalClicks`, `customLinks`), per-link stats, instant search (`/` shortcut), type filtering, and two-step deletion.
-- **Zero-Config SQLite Persistence**: Uses Node.js built-in SQLite (`node:sqlite`) in WAL mode—no external database server required.
-- **Humane Web Dashboard**: Responsive UI served from `public/index.html` and `public/styles.css`.
+---
 
-## Project Structure
+## Quick Start
 
-```text
-CodeAlpha_URLShortener/
-├── models/
-│   └── Url.js          # SQLite schema initialization, WAL config, and parameterized queries
-├── routes/
-│   └── urlRoutes.js    # API endpoints and /:shortCode redirect handler
-├── public/
-│   ├── index.html      # Responsive frontend UI
-│   └── styles.css      # External stylesheet
-├── tests/
-│   └── url.test.js     # Automated integration tests (node:test)
-├── .env.example
-├── .gitignore
-├── package.json
-├── README.md
-└── server.js           # Express app factory, security headers, and server entrypoint
+```bash
+# 1. Install packages
+npm install
+
+# 2. Create your environment file
+cp .env.example .env
+
+# 3. Start in development mode (nodemon) or production mode
+npm run dev
+# npm start
 ```
 
-## Requirements
+Open `http://localhost:5000` in your browser. On first launch, Shorten automatically creates `url_shortener.db` and migrates the `urls` schema.
 
-- **Node.js** `>= 22.13.0` (tested on `v24.15.0` for built-in `node:sqlite`)
+### Environment Variables (`.env`)
 
-## Setup & Running Locally
-
-1. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-
-2. **Configure environment variables**:
-   Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-   Default `.env`:
-   ```env
-   PORT=5000
-   BASE_URL=http://localhost:5000
-   DB_PATH=./url_shortener.db
-   ```
-
-3. **Start the server**:
-   - Development (auto-reload with `nodemon`):
-     ```bash
-     npm run dev
-     ```
-   - Production:
-     ```bash
-     npm start
-     ```
-
-4. **Open Shorten in your browser**:
-   Visit `http://localhost:5000`.
-
-5. **Run automated tests**:
-   ```bash
-   npm test
-   ```
-
-## API Reference
-
-| Method | Endpoint | Description |
+| Key | Default | Purpose |
 | :--- | :--- | :--- |
-| `GET` | `/health` | Health check and SQLite connection status |
-| `POST` | `/api/shorten` | Create or reuse a short URL (`{ "originalUrl": "...", "customAlias?": "..." }`) |
-| `GET` | `/api/urls` | List recent URLs and summary analytics (`totalLinks`, `totalClicks`, `customLinks`) |
-| `GET` | `/api/urls/:shortCode` | Get analytics for a specific short link |
-| `DELETE` | `/api/urls/:shortCode` | Delete a shortened URL |
-| `GET` | `/:shortCode` | Redirect (`302`) to the original URL and increment clicks |
+| `PORT` | `5000` | Port Express listens on |
+| `BASE_URL` | `http://localhost:5000` | Origin used when building returned `shortUrl` links |
+| `DB_PATH` | `./url_shortener.db` | File path for the SQLite database |
+
+---
+
+## Architecture
+
+Shorten follows a compact MVC layout with zero native database addons:
+
+| Layer | File | Responsibility |
+| :--- | :--- | :--- |
+| **Server** | `server.js` | Exports `createApp()`, sets security headers, limits payloads (`16kb`), exposes `/health`, and manages graceful shutdown |
+| **Model** | `models/Url.js` | Opens `node:sqlite` (`DatabaseSync`) with `WAL` + `busy_timeout`, creates/migrates `urls`, and runs parameterized queries |
+| **Routes** | `routes/urlRoutes.js` | Validates URLs & custom aliases, handles `POST /api/shorten`, CRUD analytics endpoints, and `GET /:shortCode` redirects |
+| **UI** | `public/index.html`, `public/styles.css` | Single-page dashboard with live search (`/`), type filters, two-step delete confirmation, and externalized CSS |
+| **Tests** | `tests/url.test.js` | End-to-end tests using `node:test` and `node:assert/strict` against isolated temp databases |
+
+---
+
+## Behavior & Validation
+
+- **URL Checks:** Accepts `http://` and `https://` URLs up to `2048` characters with valid hostnames and normalizes them via the `URL` API.
+- **Short Code Generation:** Generates 7-character `nanoid` codes while skipping reserved route names (`api`, `health`, `urls`, `public`, `assets`, etc.).
+- **Duplicate Reuse:** Resubmitting an already-shortened destination without a custom alias returns the existing link (`200 OK`, `"reused": true`).
+- **Custom Endings:** Optional `customAlias` (`3–32` chars, `[a-zA-Z0-9_-]`) returns `201 Created` on success or `409 Conflict` if already taken.
+- **Atomic Click Tracking:** Visiting `GET /:shortCode` increments `clicks` and stamps `lastAccessedAt` in a single SQLite `UPDATE ... RETURNING` statement before issuing a `302` redirect.
+
+---
+
+## Endpoints
+
+- `GET /health` — Returns `{ status, database, timestamp }`
+- `POST /api/shorten` — Shortens `{ originalUrl, customAlias? }`
+- `GET /api/urls` — Returns `{ urls, summary }` (`totalLinks`, `totalClicks`, `customLinks`)
+- `GET /api/urls/:shortCode` — Fetches analytics for one link
+- `DELETE /api/urls/:shortCode` — Deletes a link
+- `GET /:shortCode` — Redirects (`302`) to `originalUrl` (serves JSON or HTML `404` when missing)
+
+### Example Requests
+
+```bash
+# Shorten a link with an optional custom ending
+curl -X POST http://localhost:5000/api/shorten \
+  -H "Content-Type: application/json" \
+  -d '{"originalUrl":"https://developer.mozilla.org/en-US/","customAlias":"mdn"}'
+
+# Inspect link stats
+curl http://localhost:5000/api/urls/mdn
+
+# Test redirect headers
+curl -i http://localhost:5000/mdn
+
+# Remove a link
+curl -X DELETE http://localhost:5000/api/urls/mdn
+```
+
+---
+
+## Automated Tests
+
+Run the integration suite (creates and cleans up a temporary SQLite database automatically):
+
+```bash
+npm test
+```
